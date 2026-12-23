@@ -418,7 +418,7 @@ class rfield_link extends rfield {
 	    }
 	}
 	
-	function make_link(&$row, $text):string {
+	function make_link(&$row, string $text):string {
 		return sprintf ( $text, $this->safeLoadSource($row));
 	}
 	function process(array &$row):string {
@@ -466,25 +466,26 @@ class filter {
 }
 
 
+
+
 class report {
     use tkLoaders;
 	public static $report_count = 0;
 	public static $rt_js = false;
 	
 	public $columns = [];
-	public $predelimiter = "";
-	public $special_predelimeter = "";
-	public $delimiter = "\t";
-	public $row_predelimiter = "";
-	public $special_delimits = [ 0 => ['predelimeter' => '' , 'postdelimiter' =>'' ,'postcol' => '','precol' => ''] ];
-	public $row_delimiter = "\n";
+	public const AREAS = ['head','data','foot','all'];
+	public const SPOTS = ['prearea','postarea','prerow','postrow','precol','postcol','blank'];
+
+	public $delimits = [ 
+		'all' => ['postrow' => "\n" , 'postcol' => "\t"],
+	 ];
 	/**
 	 * @var string filename
 	 * @var string mode
 	 * @var string blank_text
 	 */
 	public $filename, $mode, $blank_text;
-	protected $delimits = [];
 	public $row_count = 0;
 	
 	
@@ -498,6 +499,31 @@ class report {
 	 * @var string[] $interfaceItems
 	 */
 	protected $interfaceItems = []; 
+
+	function getDelimiter(string $area, string $spot)
+	{
+		if (!in_array($area,self::AREAS,true)) { 
+			throw new \InvalidArgumentException("Invalid delimiter area: {$area}");
+		}
+		if (!in_array($spot, self::SPOTS, true)) {
+            throw new \InvalidArgumentException("Invalid delimiter spot: {$spot}");
+        }
+
+		if (!isset($this->delimits[$area])) { 
+			//use "all" catchall to check common answer , otherwise ""
+			if (isset($this->delimits['all'])) {
+				return $this->getDelimiter('all',$spot);
+			}
+			return '';
+		}
+		if (!isset($this->delimits[$area][$spot])) { 
+			if (isset($this->delimits['all'])) {
+				return $this->getDelimiter('all',$spot);
+			}
+			return ''; 
+		}
+		return $this->delimits[$area][$spot];
+	}
 	
 	function debug(string $string): void
     {
@@ -510,7 +536,7 @@ class report {
 	
 	function pre_delimit(int $row,int $col,&$field_obj):string
 	{
-    	return $this->predelimiter;
+		return $this->getDelimiter('data','precol');
 	}
 
 	function report_header()
@@ -559,7 +585,7 @@ class report {
         return  $base . $this->order_by_array[$option]; 
 	}
 	
-	function column_show_picker($hide_ctypes)
+	function column_show_picker(array $hide_ctypes)
 	{
 		$col_count = 0;
 		$cols = [];
@@ -594,12 +620,10 @@ class report {
 	   return $this->report_id;
 	}
 	
-	function __construct(array $columns, string $blank_text ='No data found', string $delimiter = "\t", string $row_delimiter = "\n") {
+	function __construct(array $columns, string $blank_text ='No data found') {
 		$this->report_id = ++self::$report_count;
 		$this->columns = $columns;
 		$this->blank_text = $blank_text;
-		$this->delimiter = $delimiter;
-		$this->row_delimiter = $row_delimiter;
 	}
 		
 	function load_report_js()
@@ -632,9 +656,9 @@ class report {
 	 */
 	function manual_row(array $my_row):void {
 		foreach ( $my_row as $val ) {
-			echo $val . $this->delimiter;
+			echo $val . $this->getDelimiter('data','postcol');
 		}
-		echo $this->row_delimiter;
+		echo $this->getDelimiter('data','postrow');
 	}
 	
 	/*
@@ -642,15 +666,17 @@ class report {
 	 */
 	function title_row():void 
 	{
-		echo $this->delimits[0]['prerow'];
+		echo $this->getDelimiter('head','prearea');
+		echo $this->getDelimiter('head','prerow');
 		foreach ( $this->columns as $title => $col ) {
 			echo $col->make_title(
-			    $this->delimits[0]['precol'] ,
+			    $this->getDelimiter('head','precol'),
 			    $title,
-			    $this->delimits[0]['postcol']
+			    $this->getDelimiter('head','postcol')
 			    );
 		}
-		echo $this->delimits[0]['postrow'];
+		echo $this->getDelimiter('head','postrow');
+		echo $this->getDelimiter('head','postarea');
 	}
 	
 	/**
@@ -659,7 +685,7 @@ class report {
 	
 	function row_delimit(array $iRow):string
 	{
-       return sprintf($this->row_predelimiter,$this->row_count,2-($this->row_count %2));
+       return sprintf($this->getDelimiter('data','prerow'),$this->row_count,2-($this->row_count %2));
     }   
 	
     function rowCalculate(array $iRow): void
@@ -674,7 +700,6 @@ class report {
         return mysqli_fetch_assoc($rows_query);
     }
     
-
 	function addInterfaceItem(string $item)
 	{
 		$this->interfaceItems[] = $item;
@@ -706,7 +731,7 @@ class report {
 					foreach ( $return as $returns ) {
 						$return_count ++;
 						if ($return_count > 1) {
-							echo $this->delimiter;
+							echo $this->getDelimiter('data','postcol');
 							echo $this->pre_delimit($this->row_count,$col_count,$field_obj);
 						}
 						echo $returns;
@@ -714,9 +739,9 @@ class report {
 				} else {
 					echo $return;
 				}
-				echo $this->delimiter;
+				echo $this->getDelimiter('data','postcol');
 			}
-			echo $this->row_delimiter;
+			echo $this->getDelimiter('data','postrow');
 		}
 
 	}
@@ -740,6 +765,7 @@ class report {
 		$col_analysis[2]['count'] = sprintf('%1$u',$this->row_count); 
 		
 		$row_count = 0;
+		echo $this->getDelimiter('foot','prearea');
 		foreach ($aps as $ap) {
 		    $row_count++;
     		$go_col = 2;
@@ -749,16 +775,21 @@ class report {
     		while ($go_col <= $col) {
     		    //=SUM(INDIRECT(ADDRESS(2, COLUMN()) & ":" & ADDRESS(ROW() - 1, COLUMN())))
        		    if (isset($col_analysis[$go_col][$ap])) {
-    		        $col_out[] = sprintf('<td class="hoveri" htype="fmla" fmla="=%1$s(INDIRECT(ADDRESS(2,COLUMN()) &amp; &quot;:&quot; &amp; ADDRESS(ROW() -%2$u,COLUMN())))" >%3$s</td>',
-    		            $fname,$row_count,$col_analysis[$go_col][$ap]);
-    		    } else { $col_out[] = '<td>&nbsp;</td>'; }
+    		        $col_out[] = sprintf('<td class="hoveri" htype="fmla" fmla="=%1$s(INDIRECT(ADDRESS(2,COLUMN()) &amp; &quot;:&quot; &amp; ADDRESS(ROW() -%2$u,COLUMN())))" >%3$s%4$s',
+    		            $fname,$row_count,$col_analysis[$go_col][$ap],$this->getDelimiter('foot','postcol'));
+    		    } else { $col_out[] =  $this->getDelimiter('foot','precol')  . '&nbsp;' . $this->getDelimiter('foot','postcol'); }
     		    $go_col++; 
 		   }
-		   echo sprintf('<tr class="analysis_TR" apart="%1$s"><td class="atype_TD">%2$s:</td>%3$s</tr>',$ap,ucfirst($ap),implode('',$col_out));
+		   echo sprintf('<tr class="analysis_TR" apart="%1$s"><td>%2$s:%4$s%3$s%5$s',
+		   $ap,ucfirst($ap),implode('',$col_out),
+		   $this->getDelimiter('foot','postcol'),
+		   $this->getDelimiter('foot','postrow')
+		   );
 		}
+		echo $this->getDelimiter('foot','postarea');
+
 	}
 	
-
 	
 	function finalize_report($parameters = ''):bool
 	{    
@@ -804,10 +835,19 @@ class report_web extends report {
     
     function __construct($columns,string $blank_message = '')
     {
-        parent::__construct($columns,$blank_message,'</td>','</tr>');
-        $this->predelimiter = '<td>';
-        $this->delimits = [ 0 => ['prerow' => '<thead><tr class="header_TR">' , 'postrow' => '</tr></thead>' , 'precol' => '<th %1$s >' ,'postcol' => '</th>'] ];
-        $this->row_predelimiter = '<tr class="report_R%2$u" id="row_' . $this->get_report_id() . '_%1$d">';
+        parent::__construct($columns,$blank_message);
+        $this->delimits =  [
+			'head' => ['prearea' => '<thead>', 'postarea' => '</thead>' ,
+					   'prerow' => '<tr class="header_TR">' , 'postrow' => '</tr>' ,
+					   'precol' => '<th %1$s >' ,'postcol' => '</th>' ],
+			'data' => ['prearea' => '<tbody>', 'postarea' => '</tbody>' , 
+						'prerow' => '<tr class="report_R%2$u" id="row_' . $this->get_report_id() . '_%1$d">' , 'postrow' => '</tr>' ], 
+			'foot' => ['prearea' => '<tfoot>' , 'postarea' => '</tfoot>' ,
+						'prerow' => '<tr>', 'postrow' => '</tr>'],
+			'all' => ['precol' => '<td>' , 'postcol' => '</td>']
+
+		 ];
+
     }
     
     static function table_class():string
